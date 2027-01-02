@@ -74,6 +74,10 @@ class AiVoiceCallSession(private val context: Context) {
     val aiTranscriptFlow: StateFlow<String> = _aiTranscript
 
     /** 通话时长（秒） */
+    /** 通话中的对话记录（用户说/AI说交替） */
+    private val _conversationLog = mutableListOf<Pair<String, String>>() // (role, text)
+    val conversationLog: List<Pair<String, String>> get() = _conversationLog.toList()
+
     private val _durationSec = MutableStateFlow(0)
     val durationSecFlow: StateFlow<Int> = _durationSec
 
@@ -92,7 +96,7 @@ class AiVoiceCallSession(private val context: Context) {
     private var timerJob: Job? = null
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket 不超时
-        .pingInterval(30, TimeUnit.SECONDS)
+        // ping 禁用：MOSS 反代不转发 WebSocket ping 帧
         .build()
 
     // 角色卡系统提示词（通话时注入）
@@ -155,6 +159,8 @@ class AiVoiceCallSession(private val context: Context) {
     /**
      * 挂断通话。
      */
+    fun clearConversationLog() { _conversationLog.clear() }
+
     fun disconnect() {
         if (_state.value == CallState.IDLE) return
         _state.value = CallState.DISCONNECTING
@@ -297,7 +303,9 @@ class AiVoiceCallSession(private val context: Context) {
                 }
 
                 "input.transcript.done" -> {
-                    _userTranscript.value = data?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
+                    val text = data?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
+                    _userTranscript.value = text
+                    if (text.isNotBlank()) _conversationLog.add("user" to text)
                 }
 
                 "output.transcript.updated" -> {
@@ -306,7 +314,9 @@ class AiVoiceCallSession(private val context: Context) {
                 }
 
                 "output.transcript.done" -> {
-                    _aiTranscript.value = data?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
+                    val text = data?.get("text")?.jsonPrimitive?.contentOrNull ?: ""
+                    _aiTranscript.value = text
+                    if (text.isNotBlank()) _conversationLog.add("ai" to text)
                 }
 
                 "response.audio.started" -> {

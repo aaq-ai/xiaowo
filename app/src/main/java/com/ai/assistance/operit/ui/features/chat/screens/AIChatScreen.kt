@@ -426,6 +426,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     val coroutineScope = rememberCoroutineScope()
     // AI 语音通话
     var showVoiceCallScreen by remember { mutableStateOf(false) }
+    var voiceCallMinimized by remember { mutableStateOf(false) }
     val voiceCallSession = remember { AiVoiceCallSession(context) }
     val voiceCallBubble = remember { AiVoiceCallBubble(context) }
     val characterCardManager = remember { CharacterCardManager.getInstance(context) }
@@ -1167,13 +1168,29 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                     characterName = activeCharacterCard?.name ?: "",
                                     characterAvatarUri = null,
                                     onMinimize = {
+                                        voiceCallMinimized = true
                                         showVoiceCallScreen = false
                                         voiceCallBubble.show()
                                     },
                                     onDismiss = {
+                                        voiceCallMinimized = false
+                                        val log = voiceCallSession.conversationLog
                                         voiceCallSession.disconnect()
                                         showVoiceCallScreen = false
                                         voiceCallBubble.dismiss()
+                                        // 通话结束后自动触发系统消息
+                                        if (log.isNotEmpty()) {
+                                            val summary = buildString {
+                                                appendLine("[系统消息] 刚刚与用户进行了一通语音通话，以下是通话内容：")
+                                                log.forEach { (role, text) ->
+                                                    val label = if (role == "user") "用户" else "AI"
+                                                    appendLine("$label: $text")
+                                                }
+                                                appendLine("通话已结束。请根据通话内容自然地继续对话。")
+                                            }
+                                            actualViewModel.sendTextMessage(summary)
+                                            voiceCallSession.clearConversationLog()
+                                        }
                                     },
                                 )
                             }
